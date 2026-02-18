@@ -1,0 +1,911 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Timeline Viewer (.i) — Stable Full v2</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+
+  <style>
+    :root{
+      --bg: #0f1115;
+      --panel: #151923;
+      --panel2: #10141c;
+      --text: #e7eaf0;
+      --muted: #a9b1c3;
+      --border: #2a3142;
+      --accent: #7aa2ff;
+      --bad: #f87171;
+
+      --gap: 12px;
+      --plotH: 980px;
+
+      /* plot margins (set dynamically after render) */
+      --mt: 40px;
+      --mb: 80px;
+
+      /* fallback heights (avoid stacking when empty) */
+      --hBits: 420px;
+      --hVal: 270px;
+      --hEvt: 210px;
+    }
+
+    *{ box-sizing:border-box; }
+    body{
+      margin:18px;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background:var(--bg);
+      color:var(--text);
+    }
+
+    .app{ max-width: 1500px; margin:0 auto; display:grid; gap:14px; }
+    header{ display:flex; justify-content:space-between; align-items:baseline; gap:12px; }
+    h1{ margin:0; font-size:18px; letter-spacing:.2px; }
+    .sub{ color:var(--muted); font-size:12px; }
+
+    .pill{
+      font-size:12px; padding:6px 10px;
+      border:1px solid var(--border); border-radius:999px;
+      color:var(--muted); background:rgba(0,0,0,.15);
+      white-space:nowrap;
+    }
+
+    .card{
+      border:1px solid var(--border);
+      background: linear-gradient(180deg, var(--panel), var(--panel2));
+      border-radius:14px;
+      padding:14px;
+      box-shadow: 0 6px 18px rgba(0,0,0,.25);
+    }
+
+    #file{ display:none; }
+
+    .drop{
+      border:2px dashed var(--border);
+      border-radius:14px;
+      padding:16px;
+      background: rgba(255,255,255,0.03);
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      gap:12px;
+      cursor:pointer;
+      user-select:none;
+      transition: border-color .15s ease, background .15s ease;
+    }
+    .drop:hover{ border-color:#3a4660; background: rgba(255,255,255,0.05); }
+    .drop.dragover{ border-color: var(--accent); background: rgba(122,162,255,0.10); }
+    .drop-left{ display:flex; flex-direction:column; gap:4px; min-width:240px; }
+    .drop-title{ font-weight:650; font-size:13px; }
+    .drop-hint{ font-size:12px; color:var(--muted); }
+
+    .topbar{
+      margin-top:12px;
+      display:flex; flex-wrap:wrap; gap:10px;
+      align-items:end;
+    }
+    .field{ display:flex; flex-direction:column; gap:6px; min-width:220px; }
+    label{ font-size:12px; color:var(--muted); }
+
+    input[type="text"], input[type="number"], select{
+      padding:10px;
+      border:1px solid var(--border);
+      border-radius:10px;
+      background: rgba(0,0,0,.28);
+      color: var(--text);
+      outline:none;
+    }
+    input:focus, select:focus{
+      border-color:#3d4a67;
+      box-shadow: 0 0 0 3px rgba(122,162,255,.15);
+    }
+    select option{
+      background-color: #10141c;
+      color: var(--text);
+    }
+
+    button{
+      padding:10px 12px;
+      border:1px solid #3a4660;
+      border-radius:12px;
+      background: rgba(122,162,255,.12);
+      color:var(--text);
+      font-weight:650;
+      cursor:pointer;
+    }
+    button:hover{ background: rgba(122,162,255,.18); }
+    button:disabled{ opacity:.45; cursor:not-allowed; }
+
+    .status{
+      margin-top:10px;
+      font-size:12px;
+      color:var(--muted);
+      line-height:1.45;
+      display:flex; flex-wrap:wrap; gap:10px; align-items:center;
+    }
+    .status b{ color:var(--text); }
+    .status .err{ color:var(--bad); }
+
+    .plot-wrap{
+      display:grid;
+      grid-template-columns: 260px 1fr;
+      gap: var(--gap);
+      align-items: stretch;
+    }
+
+    .panel-titles{
+      display:grid;
+      gap: var(--gap);
+      height: var(--plotH);
+      align-content: start;
+      grid-template-rows: var(--hBits) var(--hVal) var(--hEvt);
+
+      /* KEY: align with Plotly's inner plotting area */
+      padding-top: var(--mt);
+      padding-bottom: var(--mb);
+    }
+
+    .pt{
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      background: rgba(255,255,255,0.03);
+      padding: 12px;
+      display:flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 6px;
+      overflow: hidden;
+      min-height: 120px;
+    }
+    .pt .t{ font-weight: 800; font-size: 13px; display:flex; align-items:center; gap:8px; }
+    .pt .d{ color: var(--muted); font-size: 12px; }
+
+    .count{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(0,0,0,.18);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    #plot{
+      border:1px solid var(--border);
+      border-radius:14px;
+      overflow:hidden;
+      background: rgba(0,0,0,0.12);
+      height: var(--plotH);
+      min-height: var(--plotH);
+    }
+
+    .modebar{ filter: invert(0.92) hue-rotate(180deg) saturate(0.8); opacity: .9; }
+    .modebar:hover{ opacity: 1; }
+
+    .hidden{ display:none !important; }
+  </style>
+</head>
+
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>Timeline Viewer</h1>
+      <div class="sub">Drop/click a <b>.i</b> file (schema + movements) — zoom/pan with Plotly</div>
+    </div>
+    <div class="pill">Local-only (no upload)</div>
+  </header>
+
+  <div class="card">
+    <input id="file" type="file" accept=".i,.txt,.csv" />
+
+    <div id="drop" class="drop" tabindex="0" role="button" aria-label="Drop file or click to load">
+      <div class="drop-left">
+        <div class="drop-title">Drop your .i file here</div>
+        <div class="drop-hint">…or click this area to browse</div>
+      </div>
+      <div id="fileInfo" class="pill">No file loaded</div>
+    </div>
+
+    <div class="topbar">
+      <div class="field">
+        <label>Pulse threshold (ms)</label>
+        <input id="pulseMs" type="number" value="50" min="0" step="1" />
+      </div>
+      <div class="field">
+        <label>Include regex (optional)</label>
+        <input id="includeRx" type="text" placeholder="e.g. S_SOUT_.*|S_L2_.*" />
+      </div>
+      <div class="field">
+        <label>Exclude regex (optional)</label>
+        <input id="excludeRx" type="text" placeholder="e.g. .*_AL\\..*" />
+      </div>
+      <div class="field">
+        <label>Max signals</label>
+        <input id="maxSignals" type="number" value="500" min="1" step="1" />
+      </div>
+
+      <div class="field">
+        <label>Family</label>
+        <select id="familySel" disabled>
+          <option value="__ALL__">All</option>
+        </select>
+      </div>
+
+      <div class="field">
+        <label>Cycle</label>
+        <select id="cycleSel" disabled>
+          <option value="__FULL__">Full range</option>
+        </select>
+      </div>
+
+      <div>
+        <button id="render" disabled>Render</button>
+      </div>
+    </div>
+
+    <div id="status" class="status"></div>
+  </div>
+
+  <div class="card">
+    <div class="plot-wrap">
+      <div class="panel-titles" id="panelTitles">
+        <div class="pt" id="ptBits">
+          <div class="t">Bits <span class="count" id="cntBits">0</span></div>
+          <div class="d">Step view (LOG). Pulses shown as <b>x</b>.</div>
+        </div>
+        <div class="pt" id="ptVal">
+          <div class="t">Value <span class="count" id="cntVal">0</span></div>
+          <div class="d">Numeric curves (REA) with extra Y padding.</div>
+        </div>
+        <div class="pt" id="ptEvt">
+          <div class="t">Events <span class="count" id="cntEvt">0</span></div>
+          <div class="d">Text markers (STR) with spacing.</div>
+        </div>
+      </div>
+
+      <div id="plot"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  const elFile = document.getElementById('file');
+  const elDrop = document.getElementById('drop');
+  const elFileInfo = document.getElementById('fileInfo');
+  const elRender = document.getElementById('render');
+  const elStatus = document.getElementById('status');
+  const elFamily = document.getElementById('familySel');
+  const elCycle = document.getElementById('cycleSel');
+
+  const elCntBits = document.getElementById('cntBits');
+  const elCntVal  = document.getElementById('cntVal');
+  const elCntEvt  = document.getElementById('cntEvt');
+
+  const ptBits = document.getElementById('ptBits');
+  const ptVal  = document.getElementById('ptVal');
+  const ptEvt  = document.getElementById('ptEvt');
+  const panelTitles = document.getElementById('panelTitles');
+
+  let loadedText = null;
+  let loadedName = null;
+
+  let state = null;
+
+  // ---------- loader ----------
+  elDrop.addEventListener('click', () => elFile.click());
+  elDrop.addEventListener('keydown', (e) => { if(e.key === 'Enter' || e.key === ' ') elFile.click(); });
+
+  elDrop.addEventListener('dragover', (e)=>{ e.preventDefault(); elDrop.classList.add('dragover'); });
+  elDrop.addEventListener('dragleave', ()=> elDrop.classList.remove('dragover'));
+  elDrop.addEventListener('drop', async (e)=>{
+    e.preventDefault();
+    elDrop.classList.remove('dragover');
+    const f = e.dataTransfer.files?.[0];
+    if(!f) return;
+    await loadFile(f);
+  });
+
+  elFile.addEventListener('change', async (e)=>{
+    const f = e.target.files?.[0];
+    if(!f) return;
+    await loadFile(f);
+    elFile.value = "";
+  });
+
+  async function loadFile(f){
+    loadedName = f.name;
+    loadedText = await f.text();
+    elFileInfo.textContent = `${f.name} • ${(f.size/1024).toFixed(1)} KB`;
+    elStatus.innerHTML = `Loaded <b>${escapeHtml(f.name)}</b>. Click <b>Render</b>.`;
+    elRender.disabled = false;
+  }
+
+  elRender.addEventListener('click', async ()=>{
+    try{
+      await renderFromText(loadedText, loadedName);
+    }catch(err){
+      console.error(err);
+      elStatus.innerHTML = `<span class="err">Error:</span> ${escapeHtml(err.message || String(err))}`;
+    }
+  });
+
+  function escapeHtml(s){
+    return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  }
+
+  function familyOf(sig){
+    const parts = sig.split('_');
+    return parts.length >= 2 ? `${parts[0]}_${parts[1]}` : parts[0];
+  }
+
+  function parseDateTimeDDMMYY(s){
+    const m = s.trim().match(/^(\d{2})\/(\d{2})\/(\d{2})\s+(\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?$/);
+    if(!m) return null;
+    const dd = +m[1], MM = +m[2], yy = +m[3];
+    const HH = +m[4], mm = +m[5], ss = +m[6];
+    let frac = m[7] || "0";
+    if(frac.length >= 3) frac = frac.slice(0,3); else frac = frac.padEnd(3,'0');
+    const yyyy = 2000 + yy;
+    const iso = `${yyyy}-${String(MM).padStart(2,'0')}-${String(dd).padStart(2,'0')}T${String(HH).padStart(2,'0')}:${String(mm).padStart(2,'0')}:${String(ss).padStart(2,'0')}.${frac}`;
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function parseCombinedI(text){
+    const lines = text.split(/\r?\n/);
+    const schemaLines = [];
+    const dataLines = [];
+    for(const ln of lines){
+      const t = ln.trim();
+      if(!t) continue;
+      if(t.startsWith('--')) schemaLines.push(ln); else dataLines.push(ln);
+    }
+
+    const schemaMap = new Map();
+    for(const ln of schemaLines){
+      const parts = ln.split(',').map(x=>x.trim());
+      if(parts.length >= 3){
+        const signal = parts[1];
+        const typ = (parts[2].match(/[A-Z]+/)||[''])[0];
+        if(signal && typ) schemaMap.set(signal, typ);
+      }
+    }
+
+    const rows = [];
+    for(const ln of dataLines){
+      const parts = ln.split(',');
+      if(parts.length < 3) continue;
+      const signal = parts[0].trim();
+      const tsStr = parts[1].trim();
+      const rawValue = parts.slice(2).join(',').trim();
+      const ts = parseDateTimeDDMMYY(tsStr);
+      if(!signal || !ts) continue;
+      rows.push({ signal, ts, rawValue });
+    }
+    rows.sort((a,b)=>a.ts-b.ts);
+    return { schemaMap, rows };
+  }
+
+  function applyFilters(rows, includeRx, excludeRx, maxSignals){
+    let inc=null, exc=null;
+    if(includeRx) inc = new RegExp(includeRx);
+    if(excludeRx) exc = new RegExp(excludeRx);
+
+    let filtered = rows.filter(r=>{
+      if(inc && !inc.test(r.signal)) return false;
+      if(exc && exc.test(r.signal)) return false;
+      return true;
+    });
+
+    const counts = new Map();
+    for(const r of filtered) counts.set(r.signal, (counts.get(r.signal)||0)+1);
+    const top = [...counts.entries()].sort((a,b)=>b[1]-a[1]).slice(0, Math.max(1, maxSignals)).map(x=>x[0]);
+    const keep = new Set(top);
+    return filtered.filter(r=>keep.has(r.signal));
+  }
+
+  function classifyRows(schemaMap, rows){
+    return rows.map(r=>{
+      const schemaType = schemaMap.get(r.signal) || (r.signal.endsWith('.VALUE_ON') ? 'LOG' : 'REA');
+      let kind='string';
+      if(schemaType==='LOG') kind='bit';
+      else if(schemaType==='REA') kind='numeric';
+      else if(schemaType==='STR') kind='string';
+
+      let valueNum = NaN;
+      if(kind==='bit' || kind==='numeric'){
+        const v = Number(r.rawValue);
+        if(!Number.isNaN(v)) valueNum = v;
+      }
+      if(kind==='bit') valueNum = Math.max(0, Math.min(1, Math.round(valueNum)));
+
+      return {...r, schemaType, kind, valueNum, valueStr: kind==='string'? r.rawValue:'', family: familyOf(r.signal)};
+    });
+  }
+
+  function detectPulses(rows, pulseMs){
+    const bits = rows.filter(r=>r.kind==='bit');
+    const bySig = new Map();
+    for(const r of bits){
+      if(!bySig.has(r.signal)) bySig.set(r.signal, []);
+      bySig.get(r.signal).push(r);
+    }
+    const pulses=[];
+    for(const [sig, arr] of bySig.entries()){
+      arr.sort((a,b)=>a.ts-b.ts);
+      const chg=[];
+      let prev=null;
+      for(const r of arr){
+        const v=Number(r.valueNum);
+        if(prev===null || v!==prev){ chg.push(r); prev=v; }
+      }
+      let onStart = (chg.length && Number(chg[0].valueNum)===1) ? chg[0].ts : null;
+      for(let i=1;i<chg.length;i++){
+        const pv=Number(chg[i-1].valueNum), cv=Number(chg[i].valueNum);
+        if(pv===0 && cv===1) onStart = chg[i].ts;
+        if(pv===1 && cv===0 && onStart){
+          const end=chg[i].ts, dur=end-onStart;
+          if(dur<=pulseMs) pulses.push({signal:sig,start:onStart,end,durationMs:dur});
+          onStart=null;
+        }
+      }
+    }
+    return pulses;
+  }
+
+  function computeCycles(rows){
+    const act = rows.filter(r=>r.signal==='S_ACT_S209.VALUE').sort((a,b)=>a.ts-b.ts);
+    if(!act.length) return [];
+    const maxTs = rows[rows.length-1].ts;
+    const cycles=[];
+    for(let i=0;i<act.length;i++){
+      const start=act[i].ts;
+      const code=String(act[i].rawValue).trim();
+      const end=(i+1<act.length)? act[i+1].ts : maxTs;
+      cycles.push({cycleCode:code,start,end});
+    }
+    return cycles;
+  }
+
+  function fmtTs(d){ return d.toISOString().replace('T',' ').replace('Z',''); }
+
+  function fillSelect(sel, options){
+    sel.innerHTML = "";
+    for(const o of options){
+      const opt=document.createElement('option');
+      opt.value=o.value;
+      opt.textContent=o.label;
+      sel.appendChild(opt);
+    }
+  }
+
+  function setTitleBlocksFromDomains(layout, hasBits, hasVal, hasEvt){
+    ptBits.classList.toggle('hidden', !hasBits);
+    ptVal.classList.toggle('hidden', !hasVal);
+    ptEvt.classList.toggle('hidden', !hasEvt);
+
+    document.documentElement.style.setProperty('--plotH', layout.height + 'px');
+    document.documentElement.style.setProperty('--mt', (layout.margin.t || 0) + 'px');
+    document.documentElement.style.setProperty('--mb', (layout.margin.b || 0) + 'px');
+
+    const visible = [
+      hasBits ? {dom: layout.yaxis.domain} : null,
+      hasVal  ? {dom: layout.yaxis2.domain} : null,
+      hasEvt  ? {dom: layout.yaxis3.domain} : null
+    ].filter(Boolean);
+
+    if(!visible.length){
+      panelTitles.style.gridTemplateRows = `var(--hBits) var(--hVal) var(--hEvt)`;
+      return;
+    }
+
+    const inner = layout.height - (layout.margin.t || 0) - (layout.margin.b || 0);
+    const gap = 12;
+    const totalGaps = gap * (visible.length - 1);
+    const usableForBlocks = Math.max(0, inner - totalGaps);
+
+    const rowsPx = visible.map(v => {
+      const frac = (v.dom[1] - v.dom[0]);
+      return Math.max(120, Math.round(usableForBlocks * frac));
+    });
+
+    panelTitles.style.gridTemplateRows = rowsPx.map(x => `${x}px`).join(' ');
+  }
+
+  function makeBitsAxisFromVisible(bitSignals, visibleSet, spacing){
+    const kept = bitSignals.filter(s => visibleSet.has(s));
+    const tickvals = kept.map((_,i)=> i * spacing);
+    const ticktext = kept;
+    const range = [-0.8, (kept.length ? (kept.length-1)*spacing + 1.8 : 1)];
+    return { kept, tickvals, ticktext, range };
+  }
+
+  function makeEventsAxisFromVisible(evSignals, visibleSet, spacing){
+    const kept = evSignals.filter(s => visibleSet.has(s));
+    const tickvals = kept.map((_,i)=> i * spacing);
+    const ticktext = kept;
+    const range = [-0.8, (kept.length ? (kept.length-1)*spacing + 0.8 : 1)];
+    return { kept, tickvals, ticktext, range };
+  }
+
+  async function renderFromText(text, name){
+    if(!text) throw new Error("No file loaded.");
+
+    elFamily.disabled = true;
+    elCycle.disabled = true;
+
+    const pulseMs = Number(document.getElementById('pulseMs').value || 50);
+    const includeRx = (document.getElementById('includeRx').value || '').trim();
+    const excludeRx = (document.getElementById('excludeRx').value || '').trim();
+    const maxSignals = Number(document.getElementById('maxSignals').value || 500);
+
+    elStatus.textContent = "Parsing…";
+
+    const { schemaMap, rows } = parseCombinedI(text);
+    const filtered = applyFilters(rows, includeRx, excludeRx, maxSignals);
+    const classified = classifyRows(schemaMap, filtered);
+    if(!classified.length){
+      elStatus.innerHTML = `<span class="err">No rows after parsing/filters.</span>`;
+      return;
+    }
+
+    const minTs = classified[0].ts;
+    const maxTs = classified[classified.length-1].ts;
+
+    const cycles = computeCycles(classified);
+    const pulses = detectPulses(classified, pulseMs);
+
+    const bits = classified.filter(r=>r.kind==='bit');
+    const nums = classified.filter(r=>r.kind==='numeric');
+    const evs  = classified.filter(r=>r.kind==='string');
+
+    const bitSignals = [...new Set(bits.map(r=>r.signal))].sort();
+    const numSignals = [...new Set(nums.map(r=>r.signal))].sort();
+    const evSignals  = [...new Set(evs.map(r=>r.signal))].sort();
+
+    const hasBits = bitSignals.length > 0;
+    const hasVal  = numSignals.length > 0;
+    const hasEvt  = evSignals.length > 0;
+
+    const families = [...new Set(classified.map(r=>r.family))].sort();
+    fillSelect(elFamily, [{value:"__ALL__",label:"All"}, ...families.map(f=>({value:f,label:f}))]);
+    fillSelect(elCycle,  [{value:"__FULL__",label:"Full range"}, ...cycles.map((c,i)=>({value:String(i),label:c.cycleCode}))]);
+
+    const SPACING = 1.35;
+
+    const traces = [];
+    const traceFamily = [];
+    const traceKind = [];
+    const traceSignal = [];
+
+    // Bits traces
+    const bitIndex = new Map(bitSignals.map((s,i)=>[s,i]));
+    const byBit = new Map();
+    for(const r of bits){
+      if(!byBit.has(r.signal)) byBit.set(r.signal, []);
+      byBit.get(r.signal).push(r);
+    }
+    for(const sig of bitSignals){
+      const fam = familyOf(sig);
+      const arr = (byBit.get(sig)||[]).slice().sort((a,b)=>a.ts-b.ts);
+
+      const chg=[];
+      let prev=null;
+      for(const r of arr){
+        const v=Number(r.valueNum);
+        if(prev===null || v!==prev){ chg.push(r); prev=v; }
+      }
+      if(!chg.length) continue;
+
+      const x = chg.map(r=>r.ts);
+      const v = chg.map(r=>Number(r.valueNum));
+      x.push(maxTs); v.push(v[v.length-1]);
+
+      const base = bitIndex.get(sig) * SPACING;
+      const y = v.map(val => base + val*0.75);
+
+      traces.push({
+        type:'scatter', mode:'lines', name:sig,
+        x, y,
+        line:{shape:'hv'},
+        hovertemplate: '%{x}<br>'+sig+' = %{text}<extra></extra>',
+        text: v,
+        xaxis:'x', yaxis:'y'
+      });
+      traceFamily.push(fam);
+      traceKind.push('bit');
+      traceSignal.push(sig);
+    }
+
+    // Pulses overlay (customdata carries the signal for remapping)
+    for(const fam of families){
+      const famP = pulses.filter(p => familyOf(p.signal)===fam && bitIndex.has(p.signal));
+      if(!famP.length) continue;
+      traces.push({
+        type:'scatter', mode:'markers',
+        name:`pulses (${fam})`,
+        x: famP.map(p=>p.start),
+        y: famP.map(p=>bitIndex.get(p.signal)*SPACING + 0.92),
+        marker:{symbol:'x', size:10},
+        hovertemplate:'%{text}<extra></extra>',
+        text: famP.map(p=>`Pulse ${p.signal}<br>${p.durationMs.toFixed(1)} ms<br>${p.start.toISOString()} → ${p.end.toISOString()}`),
+        customdata: famP.map(p => p.signal),
+        xaxis:'x', yaxis:'y'
+      });
+      traceFamily.push(fam);
+      traceKind.push('pulse');
+      traceSignal.push('');
+    }
+
+    // Numeric traces
+    const byNum = new Map();
+    for(const r of nums){
+      if(!byNum.has(r.signal)) byNum.set(r.signal, []);
+      byNum.get(r.signal).push(r);
+    }
+    for(const sig of numSignals){
+      const fam = familyOf(sig);
+      const arr = (byNum.get(sig)||[]).slice().sort((a,b)=>a.ts-b.ts);
+      traces.push({
+        type:'scatter', mode:'lines+markers', name:sig,
+        x: arr.map(r=>r.ts),
+        y: arr.map(r=>r.valueNum),
+        marker:{size:5},
+        hovertemplate: '%{x}<br>'+sig+' = %{y}<extra></extra>',
+        xaxis:'x2', yaxis:'y2'
+      });
+      traceFamily.push(fam);
+      traceKind.push('num');
+      traceSignal.push(sig);
+    }
+
+    // Events traces
+    const evIndex = new Map(evSignals.map((s,i)=>[s,i]));
+    const byEv = new Map();
+    for(const r of evs){
+      if(!byEv.has(r.signal)) byEv.set(r.signal, []);
+      byEv.get(r.signal).push(r);
+    }
+    for(const sig of evSignals){
+      const fam = familyOf(sig);
+      const arr = (byEv.get(sig)||[]).slice().sort((a,b)=>a.ts-b.ts);
+      traces.push({
+        type:'scatter', mode:'markers+text', name:sig,
+        x: arr.map(r=>r.ts),
+        y: arr.map(_=>evIndex.get(sig)*SPACING),
+        text: arr.map(r=>r.valueStr),
+        textposition:'top center',
+        cliponaxis:false,
+        marker:{size:7},
+        hovertemplate:'%{x}<br>%{text}<extra></extra>',
+        xaxis:'x3', yaxis:'y3'
+      });
+      traceFamily.push(fam);
+      traceKind.push('evt');
+      traceSignal.push(sig);
+    }
+
+    // Domains redistribution if some panels missing
+    let yDomBits = [0.60, 1.00];
+    let yDomVal  = [0.30, 0.57];
+    let yDomEvt  = [0.00, 0.24];
+
+    const active = [hasBits, hasVal, hasEvt].filter(Boolean).length;
+    if(active === 2){
+      if(!hasEvt){ yDomBits=[0.50,1.00]; yDomVal=[0.00,0.47]; yDomEvt=[0,0]; }
+      if(!hasVal){ yDomBits=[0.55,1.00]; yDomVal=[0,0];     yDomEvt=[0.00,0.52]; }
+      if(!hasBits){yDomBits=[0,0];     yDomVal=[0.50,1.00]; yDomEvt=[0.00,0.47]; }
+    } else if(active === 1){
+      if(hasBits){ yDomBits=[0.00,1.00]; yDomVal=[0,0]; yDomEvt=[0,0]; }
+      if(hasVal){  yDomBits=[0,0]; yDomVal=[0.00,1.00]; yDomEvt=[0,0]; }
+      if(hasEvt){  yDomBits=[0,0]; yDomVal=[0,0]; yDomEvt=[0.00,1.00]; }
+    }
+
+    const layout = {
+      paper_bgcolor:'rgba(0,0,0,0)',
+      plot_bgcolor:'rgba(0,0,0,0)',
+      font:{color:'#e7eaf0'},
+
+      height: 980,
+      margin:{l:70, r:320, t:40, b:80},
+      hovermode:'x unified',
+      hoverlabel:{
+        bgcolor:"#0f1115",
+        bordercolor:"#2a3142",
+        font:{color:"#e7eaf0", size:12}
+      },
+      legend:{orientation:'v', x:1.02, y:1.0, xanchor:'left', yanchor:'top'},
+
+      xaxis:  {domain:[0,1], anchor:'y',  showticklabels:true, gridcolor:'#2a3142', zerolinecolor:'#2a3142'},
+      xaxis2: {domain:[0,1], anchor:'y2', showticklabels:true, matches:'x', gridcolor:'#2a3142', zerolinecolor:'#2a3142'},
+      xaxis3: {domain:[0,1], anchor:'y3', showticklabels:true, matches:'x', gridcolor:'#2a3142', zerolinecolor:'#2a3142'},
+
+      yaxis:  {domain:yDomBits, title:'Bits',  automargin:true, gridcolor:'#2a3142', zerolinecolor:'#2a3142'},
+      yaxis2: {domain:yDomVal,  title:'Value', automargin:true, gridcolor:'#2a3142', zerolinecolor:'#2a3142'},
+      yaxis3: {domain:yDomEvt,  title:'Events',automargin:true, gridcolor:'#2a3142', zerolinecolor:'#2a3142'}
+    };
+
+    setTitleBlocksFromDomains(layout, hasBits, hasVal, hasEvt);
+
+    // initial ticks
+    const visibleBits = new Set(bitSignals);
+    const visibleEvts = new Set(evSignals);
+
+    if(hasBits){
+      const ax = makeBitsAxisFromVisible(bitSignals, visibleBits, SPACING);
+      layout.yaxis.tickmode = 'array';
+      layout.yaxis.tickvals = ax.tickvals;
+      layout.yaxis.ticktext = ax.ticktext;
+      layout.yaxis.range = ax.range;
+    }
+    if(hasEvt){
+      const ax = makeEventsAxisFromVisible(evSignals, visibleEvts, SPACING);
+      layout.yaxis3.tickmode = 'array';
+      layout.yaxis3.tickvals = ax.tickvals;
+      layout.yaxis3.ticktext = ax.ticktext;
+      layout.yaxis3.range = ax.range;
+    }
+
+    if(hasVal){
+      const vs = nums.map(r=>Number(r.valueNum)).filter(v=>Number.isFinite(v));
+      if(vs.length){
+        const vmin = Math.min(...vs), vmax = Math.max(...vs);
+        const span = vmax - vmin;
+        const pad = (span>0) ? span*0.10 : Math.max(1.0, Math.abs(vmax)*0.10);
+        layout.yaxis2.range = [vmin-pad, vmax+pad];
+      }
+    }
+
+    Plotly.purge('plot');
+    await Plotly.newPlot('plot', traces, layout, {responsive:true, displaylogo:false});
+
+    state = {
+      minTs, maxTs, cycles,
+      traceFamily, traceKind, traceSignal,
+      bitSignals, evSignals,
+      spacing: SPACING
+    };
+
+    elStatus.innerHTML =
+      `Rendered <b>${classified.length}</b> rows • signals <b>${new Set(classified.map(r=>r.signal)).size}</b> • pulses ≤ <b>${pulseMs}</b> ms: <b>${pulses.length}</b> ` +
+      `<span class="pill">file <b>${escapeHtml(name)}</b></span>` +
+      `<span class="pill">range <b>${escapeHtml(fmtTs(minTs))}</b> → <b>${escapeHtml(fmtTs(maxTs))}</b></span>`;
+
+    elFamily.disabled = false;
+    elCycle.disabled = false;
+    elFamily.value = "__ALL__";
+    elCycle.value = "__FULL__";
+
+    elFamily.onchange = () => applyFamily(elFamily.value);
+    elCycle.onchange = () => applyCycle(elCycle.value);
+
+    const plotDiv = document.getElementById('plot');
+    plotDiv.on('plotly_restyle', (update) => {
+      if(update && Object.prototype.hasOwnProperty.call(update, 'visible')){
+        rebuildCategoryAxesFromVisibleTraces();
+      }
+    });
+
+    applyFamily("__ALL__");
+    applyCycle("__FULL__");
+    rebuildCategoryAxesFromVisibleTraces();
+  }
+
+  function applyFamily(fam){
+    if(!state) return;
+    const vis = state.traceFamily.map(tf => fam==="__ALL__" ? true : tf===fam);
+    Plotly.restyle('plot', {visible: vis});
+  }
+
+  function applyCycle(val){
+    if(!state) return;
+    let a = state.minTs, b = state.maxTs;
+    if(val !== "__FULL__"){
+      const idx = Number(val);
+      const c = state.cycles[idx];
+      if(c){ a = c.start; b = c.end; }
+    }
+    Plotly.relayout('plot', {
+      'xaxis.range':[a,b],
+      'xaxis2.range':[a,b],
+      'xaxis3.range':[a,b]
+    });
+  }
+
+  function rebuildCategoryAxesFromVisibleTraces(){
+    if(!state) return;
+
+    const gd = document.getElementById('plot');
+    const data = gd.data || [];
+
+    const visibleBits = new Set();
+    const visibleEvts = new Set();
+    let visibleNumsCount = 0;
+
+    for(let i=0;i<data.length;i++){
+      const tr = data[i];
+      const v = tr.visible;
+      const isVisible = (v === undefined || v === true);
+      if(!isVisible) continue;
+
+      const kind = state.traceKind[i];
+      const sig  = state.traceSignal[i];
+
+      if(kind === 'bit') visibleBits.add(sig);
+      if(kind === 'evt') visibleEvts.add(sig);
+      if(kind === 'num') visibleNumsCount++;
+    }
+
+    elCntBits.textContent = visibleBits.size;
+    elCntVal.textContent  = visibleNumsCount;
+    elCntEvt.textContent  = visibleEvts.size;
+
+    const relayout = {};
+
+    if(state.bitSignals.length){
+      const ax = makeBitsAxisFromVisible(state.bitSignals, visibleBits, state.spacing);
+
+      relayout['yaxis.tickvals'] = ax.tickvals;
+      relayout['yaxis.ticktext'] = ax.ticktext;
+      relayout['yaxis.range']    = ax.range;
+
+      const newIndex = new Map(ax.kept.map((s,i)=>[s,i]));
+
+      for(let i=0;i<data.length;i++){
+        if(state.traceKind[i] !== 'bit') continue;
+        const sig = state.traceSignal[i];
+        if(!newIndex.has(sig)) continue;
+
+        const base = newIndex.get(sig) * state.spacing;
+        const vArr = (data[i].text || []).map(Number);
+        const yArr = vArr.map(val => base + val*0.75);
+
+        Plotly.restyle('plot', { y: [yArr] }, [i]);
+      }
+
+      for(let i=0;i<data.length;i++){
+        if(state.traceKind[i] !== 'pulse') continue;
+
+        const sigs = data[i].customdata || [];
+        if(!sigs.length) continue;
+
+        const yArr = sigs.map(sig => {
+          if(!newIndex.has(sig)) return null;
+          return newIndex.get(sig) * state.spacing + 0.92;
+        });
+
+        Plotly.restyle('plot', { y: [yArr] }, [i]);
+      }
+    }
+
+    if(state.evSignals.length){
+      const ax = makeEventsAxisFromVisible(state.evSignals, visibleEvts, state.spacing);
+
+      relayout['yaxis3.tickvals'] = ax.tickvals;
+      relayout['yaxis3.ticktext'] = ax.ticktext;
+      relayout['yaxis3.range']    = ax.range;
+
+      const newIndex = new Map(ax.kept.map((s,i)=>[s,i]));
+      for(let i=0;i<data.length;i++){
+        if(state.traceKind[i] !== 'evt') continue;
+        const sig = state.traceSignal[i];
+        if(!newIndex.has(sig)) continue;
+
+        const yVal = newIndex.get(sig) * state.spacing;
+        const yArr = (data[i].x || []).map(_=>yVal);
+
+        Plotly.restyle('plot', { y: [yArr] }, [i]);
+      }
+    }
+
+    if(Object.keys(relayout).length){
+      Plotly.relayout('plot', relayout);
+    }
+  }
+</script>
+</body>
+</html>
